@@ -51,36 +51,60 @@ u_pat = (
 )
 uuid_re = re.compile(u_pat)
 svc_pref = (
+    "0000ff00-0000-1000-8000-00805f9b34fb",
     "0000ffe0-0000-1000-8000-00805f9b34fb",
     "0000fff0-0000-1000-8000-00805f9b34fb",
+    "0000ae00-0000-1000-8000-00805f9b34fb",
     "0000ae30-0000-1000-8000-00805f9b34fb",
     "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
 )
 
-svc = ""
-w_uuid = ""
-n_uuid = ""
-low = text.lower()
-for cand in svc_pref:
-    if cand in low:
-        svc = cand
-        break
-
-skip = ("00001800-", "00001801-", "0000180a-", "00002a")
+services = {}
+cur_svc = None
 for line in text.splitlines():
-    m = uuid_re.search(line)
+    s = line.strip()
+    m = uuid_re.search(s)
     if not m:
         continue
     u = m.group(1).lower()
-    if u.startswith(skip):
-        continue
-    ll = line.lower()
-    if not w_uuid and (
-        "write-without-response" in ll or "write" in ll
-    ):
-        w_uuid = u
-    if not n_uuid and ("notify" in ll or "indicate" in ll):
-        n_uuid = u
+    if s.upper().startswith("SERVICE "):
+        cur_svc = u
+        services.setdefault(cur_svc, [])
+    elif s.upper().startswith("CHARACTERISTIC ") and cur_svc:
+        services[cur_svc].append((u, s.lower()))
+
+skip_svcs = {
+    "00001800-0000-1000-8000-00805f9b34fb",
+    "00001801-0000-1000-8000-00805f9b34fb",
+    "0000180a-0000-1000-8000-00805f9b34fb",
+    "0000180f-0000-1000-8000-00805f9b34fb",
+}
+
+ordered = [s for s in svc_pref if s in services]
+ordered += [s for s in services if s not in ordered and s not in skip_svcs]
+
+svc = ""
+w_uuid = ""
+n_uuid = ""
+for cand in ordered:
+    chars = services[cand]
+    if cand == "0000ff00-0000-1000-8000-00805f9b34fb":
+        by_id = {u: desc for u, desc in chars}
+        w_ff = "0000ff02-0000-1000-8000-00805f9b34fb"
+        n_ff = "0000ff01-0000-1000-8000-00805f9b34fb"
+        if w_ff in by_id and n_ff in by_id:
+            svc, w_uuid, n_uuid = cand, w_ff, n_ff
+            break
+    cw = ""
+    cn = ""
+    for u, desc in chars:
+        if not cw and "write" in desc:
+            cw = u
+        if not cn and ("notify" in desc or "indicate" in desc):
+            cn = u
+    if cw and cn:
+        svc, w_uuid, n_uuid = cand, cw, cn
+        break
 
 print(f"{svc} {w_uuid} {n_uuid}")
 PY
@@ -121,8 +145,12 @@ with cfg_path.open("w", encoding="utf-8") as fh:
 PY
 
 if [ "${SCAN_ONLY:-0}" = "1" ]; then
-  echo "Detected MAC=$MAC and updated $CHIRP_CFG"
+  echo "Detected MAC=$MAC SVC=$SVC W=$WRITE_UUID R=$NOTIFY_UUID"
   exit 0
+fi
+
+if [ -L "$PORT" ] || [ -e "$PORT" ]; then
+  mv -f "$PORT" "${PORT}.prev"
 fi
 
 ARGS=(-d "$MAC" -p "$PORT" -m 20)

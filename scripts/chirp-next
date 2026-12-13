@@ -7,6 +7,11 @@ if [ -n "$SITE_DIRS" ]; then
   export PYTHONPATH="${SITE_DIRS}${PYTHONPATH:+:${PYTHONPATH}}"
 fi
 export PATH="${PREFIX}/bin:${PATH}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DISPLAY:-}" ] && [ -S /tmp/.X11-unix/X0 ]; then
+  export DISPLAY=":0"
+fi
+export GDK_BACKEND="${GDK_BACKEND:-x11,wayland}"
 
 if [ -x "${PREFIX}/bin/chirp" ]; then
   exec "${PREFIX}/bin/chirp" "$@"
