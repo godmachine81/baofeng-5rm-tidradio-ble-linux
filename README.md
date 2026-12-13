@@ -8,12 +8,12 @@ Everything lives under standard XDG directories and `/opt/chirp-next`. Your dist
 
 This repository only provides glue scripts, packaging wrappers, desktop entries, and setup notes written by Ricky Lance Poore (`godmachine81`, `tekpros@proton.me`). It does not include or claim authorship of any radio driver, serial bridge, Bluetooth stack, or GUI toolkit. Credit for those goes directly to their upstream projects:
 
-- CHIRP / CHIRP-next: https://chirpmyradio.com and https://github.com
-- ble-serial: https://github.com
-- Bleak: https://github.com
-- BlueZ: https://bluez.org
+- CHIRP / CHIRP-next: https://chirpmyradio.com and https://github.com/kk7ds/chirp
+- ble-serial: https://github.com/Jakeler/ble-serial
+- Bleak: https://github.com/hbldh/bleak
+- BlueZ: https://www.bluez.org
 - wxPython: https://wxpython.org
-- pyserial: https://github.com
+- pyserial: https://github.com/pyserial/pyserial
 
 Helper scripts and documentation here are licensed under `GPL-3.0-or-later` (see `LICENSE`). Citation metadata covering only these helpers is in `CITATION.cff`.
 
@@ -30,7 +30,8 @@ The installer handles distro build and runtime dependencies across `dnf` (Fedora
 
 Clone the repository and run the installer from inside it:
 
-    git clone https://github.com
+    git clone https://github.com/godmachine81/baofeng-5rm-tidradio-ble-linux.git
+
     cd baofeng-5rm-tidradio-ble-linux
     ./scripts/install.sh
 
