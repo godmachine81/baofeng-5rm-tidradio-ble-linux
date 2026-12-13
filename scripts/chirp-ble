@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/baofeng-5rm-tidradio-ble-linux"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/baofeng-5rm-tidradio-ble-linux"
+VENV_DIR="${CHIRP_VENV:-$APP_DIR/venv}"
+MAC_FILE="$CACHE_DIR/adapter_mac"
+PORT_LINK="${BLE_PORT:-$CACHE_DIR/ttyBLE0}"
+BRIDGE_LOG="$CACHE_DIR/ble-serial.log"
+NAME_RE="${BLE_NAME_RE:-tidradio|td-bl-1|odmaster}"
+
+mkdir -p "$CACHE_DIR"
+
+BLE_SCAN="$VENV_DIR/bin/ble-scan"
+BLE_SERIAL="$VENV_DIR/bin/ble-serial"
+CHIRP_BIN="$VENV_DIR/bin/chirp"
+
+[ -x "$BLE_SCAN" ] \
+  || BLE_SCAN="$(command -v ble-scan || true)"
+[ -x "$BLE_SERIAL" ] \
+  || BLE_SERIAL="$(command -v ble-serial || true)"
+[ -x "$CHIRP_BIN" ] \
+  || CHIRP_BIN="$(command -v chirp || true)"
+
+if [ -z "$BLE_SERIAL" ] || [ -z "$CHIRP_BIN" ]; then
+  printf 'Run ./scripts/install-chirp.sh first.\n' >&2
+  exit 1
+fi
+
+discover_macs() {
+  if [ -z "$BLE_SCAN" ]; then
+    return 0
+  fi
+  "$BLE_SCAN" 2>/dev/null \
+    | grep -iE "$NAME_RE" \
+    | grep -oE \
+      '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f-]{36}' \
+
+    | awk '!seen[$0]++' || true
+}
+
+select_adapter() {
+  if [ -n "${BLE_MAC:-}" ]; then
+    printf '%s\n' "$BLE_MAC"
+    return 0
+  fi
+  if [ "${BLE_RESCAN:-0}" != "1" ] \
+    && [ -s "$MAC_FILE" ]; then
+    head -n1 "$MAC_FILE"
+    return 0
+  fi
+
+  mapfile -t found < <(discover_macs)
+  if [ "${#found[@]}" -eq 0 ]; then
+    printf 'No matching BLE adapter found.\n' >&2
+    printf 'Turn adapter on or pass BLE_MAC=<id>.\n' >&2
+    exit 1
+  fi
+  if [ "${#found[@]}" -eq 1 ]; then
+    printf '%s\n' "${found[0]}"
+    return 0
+  fi
+
+  local i=1
+  for id in "${found[@]}"; do
+    printf '%d) %s\n' "$i" "$id" >&2
+    i=$((i + 1))
+  done
+  printf 'Select adapter [1-%d]: ' "${#found[@]}" >&2
+  read -r choice
+  printf '%s\n' "${found[$((choice - 1))]}"
+}
+
+ADAPTER_ID="$(select_adapter)"
+printf '%s\n' "$ADAPTER_ID" > "$MAC_FILE"
+
+extra_args=()
+[ -n "${BLE_WRITE_UUID:-}" ] \
+  && extra_args+=(-w "$BLE_WRITE_UUID")
+[ -n "${BLE_READ_UUID:-}" ] \
+  && extra_args+=(-r "$BLE_READ_UUID")
+
+"$BLE_SERIAL" \
+  -d "$ADAPTER_ID" \
+  -p "$PORT_LINK" \
+  "${extra_args[@]}" \
+  >"$BRIDGE_LOG" 2>&1 &
+BRIDGE_PID=$!
+
+cleanup() {
+  if kill -0 "$BRIDGE_PID" >/dev/null 2>&1; then
+    kill "$BRIDGE_PID" >/dev/null 2>&1 || true
+    wait "$BRIDGE_PID" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+for _ in $(seq 1 30); do
+  [ -e "$PORT_LINK" ] && break
+  sleep 0.5
+done
+
+if [ ! -e "$PORT_LINK" ]; then
+  printf 'BLE bridge failed; see %s\n' \
+    "$BRIDGE_LOG" >&2
+  exit 1
+fi
+
+printf 'BLE serial ready at %s (adapter %s)\n' \
+  "$PORT_LINK" "$ADAPTER_ID"
+"$CHIRP_BIN" "$@"
