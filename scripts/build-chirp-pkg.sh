@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+MODE="${INSTALL_MODE:-ask}"
 ARCH="$(uname -m)"
 WORK="$HOME/.cache/chirp-next-build"
 PREFIX="/opt/chirp-next"
@@ -9,6 +10,22 @@ BASE_URL="https://archive.chirpmyradio.com/chirp_next"
 GH_API="https://api.github.com/repos/kk7ds/chirp"
 GH_ARCHIVE="https://github.com/kk7ds/chirp/archive"
 SUM="SHA256SUM"
+
+if [ "$MODE" = "ask" ]; then
+  if [ -t 0 ]; then
+    echo "CHIRP-next install method:"
+    echo "  1) Build native distro package (.rpm/.deb)"
+    echo "  2) Install directly to /opt/chirp-next"
+    read -r -p "Select [1/2] (default 1): " CHOICE
+    if [ "${CHOICE:-1}" = "2" ]; then
+      MODE="direct"
+    else
+      MODE="package"
+    fi
+  else
+    MODE="package"
+  fi
+fi
 
 mkdir -p "$WORK/src" "$WORK/out"
 
@@ -40,14 +57,13 @@ if [ -n "$TAR" ] && [ -f "$WORK/$TAR" ] && [ -f "$WORK/$SUM" ]; then
 else
   TAR="chirp-master.tar.gz"
   SRC_URL="${GH_ARCHIVE}/refs/heads/master.tar.gz"
-  echo "Fetching ${TAR} from official kk7ds/chirp GitHub"
   curl -fL "$SRC_URL" -o "$WORK/$TAR"
   tar -tzf "$WORK/$TAR" >/dev/null
 
   HDRS=(-H "Accept: application/vnd.github+json")
   REL_JSON="$(curl -fsSL "${HDRS[@]}" "${GH_API}/releases?per_page=10" 2>/dev/null || true)"
-  COMMIT_JSON="$(curl -fsSL "${HDRS[@]}" "${GH_API}/commits/master" 2>/dev/null || true)"
-  VER="$(python3 - "$REL_JSON" "$COMMIT_JSON" << 'PY'
+  CMT_JSON="$(curl -fsSL "${HDRS[@]}" "${GH_API}/commits/master" 2>/dev/null || true)"
+  VER="$(python3 - "$REL_JSON" "$CMT_JSON" << 'PY'
 import json, re, sys
 
 pat = re.compile(r"(20\d{2})-?(\d{2})-?(\d{2})")
@@ -61,8 +77,8 @@ for raw in sys.argv[1:3]:
     if isinstance(data, list):
         dates = []
         for item in data:
-            for key in ("tag_name", "name", "published_at"):
-                m = pat.search(str(item.get(key) or ""))
+            for k in ("tag_name", "name", "published_at"):
+                m = pat.search(str(item.get(k) or ""))
                 if m:
                     dates.append("".join(m.groups()))
                     break
@@ -70,9 +86,10 @@ for raw in sys.argv[1:3]:
             print(max(dates))
             sys.exit(0)
     elif isinstance(data, dict):
-        commit = data.get("commit") or {}
+        cmt = data.get("commit") or {}
         for who in ("committer", "author"):
-            m = pat.search(str((commit.get(who) or {}).get("date") or ""))
+            dt = str((cmt.get(who) or {}).get("date") or "")
+            m = pat.search(dt)
             if m:
                 print("".join(m.groups()))
                 sys.exit(0)
@@ -81,7 +98,7 @@ PY
 fi
 
 if [ -z "$VER" ]; then
-  echo "Could not determine upstream CHIRP-next release date."
+  echo "Could not determine upstream CHIRP-next version."
   exit 1
 fi
 
@@ -109,10 +126,11 @@ WHL="$(ls -t "$WHL_DIR"/chirp-*.whl | head -n1)"
 stage_opt_tree() {
   local root_dir="$1"
   mkdir -p "${root_dir}${PREFIX}"
-  python3 -m pip install --no-deps --force-reinstall --root "$root_dir" --prefix "$PREFIX" "$WHL"
+  local inst=(--no-deps --force-reinstall --root "$root_dir")
+  python3 -m pip install "${inst[@]}" --prefix "$PREFIX" "$WHL"
 }
 
-if command -v rpmbuild >/dev/null 2>&1; then
+if [ "$MODE" = "package" ] && command -v rpmbuild >/dev/null 2>&1; then
   RPMTOP="$WORK/rpmbuild-opt"
   mkdir -p "$RPMTOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
   ROOT="$RPMTOP/BUILDROOT/${PKG_NAME}-${VER}-1.${ARCH}"
@@ -121,6 +139,7 @@ if command -v rpmbuild >/dev/null 2>&1; then
 
   cat << SPEC > "$RPMTOP/SPECS/${PKG_NAME}.spec"
 %define _python_dist_allow_version_zero 1
+%define __brp_linkdupes %{nil}
 %global __requires_exclude ^python.*dist\\(chirp\\).*$
 %global __provides_exclude ^python.*dist\\(chirp\\).*$
 Name:           ${PKG_NAME}
@@ -135,7 +154,6 @@ Requires:       python3-pyserial, python3-yattag
 
 %description
 Side-by-side CHIRP-next ${VER} (${ARCH}) in ${PREFIX}.
-Does not conflict with system or vendor chirp packages.
 
 %install
 cp -a "${ROOT}/." "%{buildroot}/"
@@ -153,7 +171,7 @@ SPEC
   PAT="${PKG_NAME}-${VER}-1*.${ARCH}.rpm"
   PKG="$(find "$RPMTOP/RPMS" -name "$PAT" | head -n1)"
   sudo dnf install -y "$PKG" || sudo dnf upgrade -y "$PKG"
-elif command -v dpkg-deb >/dev/null 2>&1; then
+elif [ "$MODE" = "package" ] && command -v dpkg-deb >/dev/null 2>&1; then
   case "$ARCH" in
     x86_64) DEB_ARCH="amd64" ;;
     aarch64|arm64) DEB_ARCH="arm64" ;;
@@ -177,6 +195,7 @@ CTRL
   sudo apt-get install -y "$PKG"
 else
   sudo mkdir -p "$PREFIX"
-  sudo python3 -m pip install --no-deps --force-reinstall --prefix "$PREFIX" "$WHL"
+  DIRECT_ARGS=(--no-deps --force-reinstall --prefix "$PREFIX")
+  sudo python3 -m pip install "${DIRECT_ARGS[@]}" "$WHL"
 fi
-echo "Installed ${PKG_NAME} ${VER} (${ARCH}) to ${PREFIX}"
+echo "Installed ${PKG_NAME} ${VER} (${ARCH}) [${MODE}]"
