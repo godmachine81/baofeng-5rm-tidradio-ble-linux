@@ -35,7 +35,6 @@ discover_macs() {
     | grep -iE "$NAME_RE" \
     | grep -oE \
       '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f-]{36}' \
-
     | awk '!seen[$0]++' || true
 }
 
