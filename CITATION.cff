@@ -3,9 +3,10 @@ message: "Cite only the helper scripts and documentation in this repository; cit
 title: "baofeng-5rm-tidradio-ble-linux"
 type: software
 authors:
-  - name: "Ricky Lance Poore"
+  - given-names: "Ricky Lance"
+    family-names: "Poore"
     alias: "godmachine81"
     email: "tekpros@proton.me"
-repository-code: "https://github.com"
+repository-code: "https://github.com/godmachine81/baofeng-5rm-tidradio-ble-linux"
 license: "GPL-3.0-or-later"
 date-released: "2026-12-13"
