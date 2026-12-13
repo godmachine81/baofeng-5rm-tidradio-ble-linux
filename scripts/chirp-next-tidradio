@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MAC="${TIDRADIO_MAC:-15:8F:2E:AC:E7:15}"
+MAC="${TIDRADIO_MAC:-}"
 BIN="$HOME/.local/bin"
-CACHE="$HOME/.cache/baofeng-ble"
-PORT="$CACHE/ttyBLE"
-BRIDGE_LOG="$CACHE/bridge-session.log"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/baofeng-ble"
+PORT="$STATE_DIR/ttyBLE"
+BRIDGE_LOG="$STATE_DIR/bridge-session.log"
 
-mkdir -p "$CACHE"
+mkdir -p "$STATE_DIR"
 
 "$BIN/baofeng-ble-bridge" "$MAC" >"$BRIDGE_LOG" 2>&1 &
 BRIDGE_PID=$!
@@ -21,7 +21,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 i=0
-while [ "$i" -lt 20 ] && [ ! -e "$PORT" ]; do
+while [ "$i" -lt 40 ] && [ ! -e "$PORT" ]; do
   sleep 0.5
   i=$((i + 1))
 done

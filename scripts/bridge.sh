@@ -2,13 +2,19 @@
 set -euo pipefail
 
 DATA="$HOME/.local/share/baofeng-5rm-tidradio-ble-linux"
-CACHE="$HOME/.cache/baofeng-ble"
-CONF="$CACHE/adapter.env"
-PORT="$CACHE/ttyBLE"
-SCAN_ALL="$CACHE/ble-scan-all.txt"
-LOG="$CACHE/tidradio-gatt.txt"
+CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/baofeng-ble"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/baofeng-ble"
+OLD_CACHE="$HOME/.cache/baofeng-ble"
+CONF="$CFG_DIR/adapter.env"
+PORT="$STATE_DIR/ttyBLE"
+SCAN_ALL="$STATE_DIR/ble-scan-all.txt"
+LOG="$STATE_DIR/tidradio-gatt.txt"
 
-mkdir -p "$CACHE"
+mkdir -p "$CFG_DIR" "$STATE_DIR"
+
+if [ ! -f "$CONF" ] && [ -f "$OLD_CACHE/adapter.env" ]; then
+  cp -n "$OLD_CACHE/adapter.env" "$CONF" || true
+fi
 
 if [ -f "$CONF" ]; then
   source "$CONF"
@@ -33,13 +39,16 @@ if [ -z "$MAC" ]; then
   exit 1
 fi
 
-"$DATA/venv/bin/ble-scan" -d "$MAC" | tee "$LOG"
+SVC="${SAVED_SVC:-}"
+WRITE_UUID="${SAVED_WRITE:-}"
+NOTIFY_UUID="${SAVED_NOTIFY:-}"
 
-if command -v wl-copy >/dev/null 2>&1; then
-  wl-copy < "$LOG"
-fi
-
-read -r SVC WRITE_UUID NOTIFY_UUID < <(python3 - "$LOG" << 'PY'
+if [ -z "$SVC" ] || [ -z "$WRITE_UUID" ] || [ -z "$NOTIFY_UUID" ] || [ "${SCAN_ONLY:-0}" = "1" ]; then
+  "$DATA/venv/bin/ble-scan" -d "$MAC" | tee "$LOG"
+  if command -v wl-copy >/dev/null 2>&1; then
+    wl-copy < "$LOG"
+  fi
+  read -r SVC WRITE_UUID NOTIFY_UUID < <(python3 - "$LOG" << 'PY'
 import pathlib, re, sys
 
 text = pathlib.Path(sys.argv[1]).read_text(
@@ -109,6 +118,7 @@ for cand in ordered:
 print(f"{svc} {w_uuid} {n_uuid}")
 PY
 )
+fi
 
 cat << ENV > "$CONF"
 SAVED_MAC="${MAC}"
@@ -136,7 +146,7 @@ cp.set("state", "last_port", port)
 cp.set("state", "last_vendor", "Baofeng")
 cp.set("state", "last_model", "5RM")
 raw_favs = cp.get("state", "favorite_ports", fallback="")
-favs = [x.strip() for x in raw_favs.split(",") if x.strip()]
+favs = [x.strip() for x in raw_favs.split(",") if x.strip() and not x.strip().endswith("/.cache/baofeng-ble/ttyBLE")]
 if port not in favs:
     favs.insert(0, port)
 cp.set("state", "favorite_ports", ", ".join(favs))
@@ -164,4 +174,10 @@ if [ -n "$NOTIFY_UUID" ]; then
   ARGS+=(-r "$NOTIFY_UUID")
 fi
 
-exec "$DATA/venv/bin/ble-serial" "${ARGS[@]}"
+while true; do
+  "$DATA/venv/bin/ble-serial" "${ARGS[@]}" || true
+  if [ -L "$PORT" ] || [ -e "$PORT" ]; then
+    mv -f "$PORT" "${PORT}.prev"
+  fi
+  sleep 1
+done
