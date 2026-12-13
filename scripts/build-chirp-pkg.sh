@@ -6,7 +6,7 @@ WORK="$HOME/.cache/chirp-next-build"
 PREFIX="/opt/chirp-next"
 PKG_NAME="chirp-next-local"
 BASE_URL="https://archive.chirpmyradio.com/chirp_next"
-GH_API="https://api.github.com/repos/kk7ds/chirp/tags"
+GH_API="https://api.github.com/repos/kk7ds/chirp"
 GH_ARCHIVE="https://github.com/kk7ds/chirp/archive"
 SUM="SHA256SUM"
 
@@ -38,25 +38,65 @@ if [ -n "$TAR" ] && [ -f "$WORK/$TAR" ] && [ -f "$WORK/$SUM" ]; then
     grep " ${TAR}$" "$SUM" | sha256sum -c -
   )
 else
-  TAG_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$GH_API" 2>/dev/null || true)"
-  GH_TAG="$(printf '%s\n' "$TAG_JSON" | grep -oE 'next-[0-9]{8}' | sort -u | tail -n1 || true)"
-  if [ -n "$GH_TAG" ]; then
-    VER="${GH_TAG#next-}"
-    TAR="chirp-${VER}.tar.gz"
-    SRC_URL="${GH_ARCHIVE}/refs/tags/${GH_TAG}.tar.gz"
-  else
-    VER="$(date +%Y%m%d)"
-    TAR="chirp-${VER}.tar.gz"
-    SRC_URL="${GH_ARCHIVE}/refs/heads/master.tar.gz"
-  fi
+  TAR="chirp-master.tar.gz"
+  SRC_URL="${GH_ARCHIVE}/refs/heads/master.tar.gz"
   echo "Fetching ${TAR} from official kk7ds/chirp GitHub"
   curl -fL "$SRC_URL" -o "$WORK/$TAR"
   tar -tzf "$WORK/$TAR" >/dev/null
+
+  HDRS=(-H "Accept: application/vnd.github+json")
+  REL_JSON="$(curl -fsSL "${HDRS[@]}" "${GH_API}/releases?per_page=10" 2>/dev/null || true)"
+  COMMIT_JSON="$(curl -fsSL "${HDRS[@]}" "${GH_API}/commits/master" 2>/dev/null || true)"
+  VER="$(python3 - "$REL_JSON" "$COMMIT_JSON" << 'PY'
+import json, re, sys
+
+pat = re.compile(r"(20\d{2})-?(\d{2})-?(\d{2})")
+for raw in sys.argv[1:3]:
+    if not raw.strip():
+        continue
+    try:
+        data = json.loads(raw)
+    except Exception:
+        continue
+    if isinstance(data, list):
+        dates = []
+        for item in data:
+            for key in ("tag_name", "name", "published_at"):
+                m = pat.search(str(item.get(key) or ""))
+                if m:
+                    dates.append("".join(m.groups()))
+                    break
+        if dates:
+            print(max(dates))
+            sys.exit(0)
+    elif isinstance(data, dict):
+        commit = data.get("commit") or {}
+        for who in ("committer", "author"):
+            m = pat.search(str((commit.get(who) or {}).get("date") or ""))
+            if m:
+                print("".join(m.groups()))
+                sys.exit(0)
+PY
+)"
+fi
+
+if [ -z "$VER" ]; then
+  echo "Could not determine upstream CHIRP-next release date."
+  exit 1
+fi
+
+STAGE_TMP="$WORK/src/unpack-${VER}"
+mkdir -p "$STAGE_TMP"
+tar -xzf "$WORK/$TAR" -C "$STAGE_TMP" --strip-components=1
+
+if [ "$TAR" != "chirp-${VER}.tar.gz" ]; then
+  cp -f "$WORK/$TAR" "$WORK/chirp-${VER}.tar.gz"
+  TAR="chirp-${VER}.tar.gz"
 fi
 
 STAGE="$WORK/src/chirp-${VER}"
 mkdir -p "$STAGE"
-tar -xzf "$WORK/$TAR" -C "$STAGE" --strip-components=1
+cp -a "$STAGE_TMP/." "$STAGE/"
 
 WHL_DIR="$WORK/out/whl-${VER}"
 mkdir -p "$WHL_DIR"
