@@ -16,7 +16,7 @@ fi
 
 PAT='0000(ffe0|fff0|ae30)-0000-1000-8000-00805f9b34fb'
 PAT="${PAT}|6e400001-b5a3-f393-e0a9-e50e24dcca9e"
-SVC=$(grep -ioE "$PAT" "$LOG" | head -n1 || true)
+SVC="$(grep -ioE "$PAT" "$LOG" | head -n1 || true)"
 
 ARGS=(-d "$MAC" -p "$PORT" -m 20)
 if [ -n "$SVC" ]; then

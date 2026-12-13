@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MAC="${TIDRADIO_MAC:-15:8F:2E:AC:E7:15}"
+BIN="$HOME/.local/bin"
+CACHE="$HOME/.cache/baofeng-ble"
+PORT="$CACHE/ttyBLE"
+BRIDGE_LOG="$CACHE/bridge-session.log"
+
+mkdir -p "$CACHE"
+
+"$BIN/baofeng-ble-bridge" "$MAC" >"$BRIDGE_LOG" 2>&1 &
+BRIDGE_PID=$!
+
+cleanup() {
+  if kill -0 "$BRIDGE_PID" >/dev/null 2>&1; then
+    kill "$BRIDGE_PID" >/dev/null 2>&1 || true
+    wait "$BRIDGE_PID" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+i=0
+while [ "$i" -lt 20 ] && [ ! -e "$PORT" ]; do
+  sleep 0.5
+  i=$((i + 1))
+done
+
+"$BIN/chirp-next" "$@"

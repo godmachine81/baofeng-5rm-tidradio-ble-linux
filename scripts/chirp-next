@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PREFIX="/opt/chirp-next"
+SITE_DIRS="$(find "$PREFIX" -maxdepth 4 -type d \( -name 'site-packages' -o -name 'dist-packages' \) 2>/dev/null | paste -sd ':' - || true)"
+if [ -n "$SITE_DIRS" ]; then
+  export PYTHONPATH="${SITE_DIRS}${PYTHONPATH:+:${PYTHONPATH}}"
+fi
+export PATH="${PREFIX}/bin:${PATH}"
+
+if [ -x "${PREFIX}/bin/chirp" ]; then
+  exec "${PREFIX}/bin/chirp" "$@"
+fi
+exec python3 -m chirp.wxui "$@"
