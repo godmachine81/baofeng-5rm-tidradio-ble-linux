@@ -15,7 +15,7 @@ addresses are required.
 ## Step 1: Download This Repo
 
 ```bash
-git clone https://github.com{GH_OWNER}/baofeng-5rm-tidradio-ble-linux.git
+git clone https://github.com/godmachine81/baofeng-5rm-tidradio-ble-linux.git
 cd baofeng-5rm-tidradio-ble-linux
 ```
 
